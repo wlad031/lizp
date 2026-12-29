@@ -63,6 +63,7 @@ case class Deref(sym: Sym) extends Expr
 case class Note(message: String) extends Expr:
   override def toString: String = message
 case class Fn(params: List[Sym], body: Expr) extends Expr
+private[lizp] case class WithBindings(bindings: Map[Sym, Expr], body: Expr) extends Expr
 case class Native[S, C](fn: Native.Fn[S, C]) extends Expr:
   override def toString: String = "<native>" // TODO: get rid of it
 object Native:

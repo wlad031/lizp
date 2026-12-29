@@ -183,6 +183,55 @@ class InterpreterTest extends LizpTestSuite((in: (Expr, Scopes)) => underTest(in
     ), scopes)
   }
 
+  testOne("a function can take its arguments in stages, including empty calls") {
+    (
+      p("""
+        | (def 'join (fn ['a 'b 'c] (concat a b c)))
+        | (join 1 2 3)
+        | ((join 1 2) 3)
+        | ((join 1) 2 3)
+        | (((join 1) 2) 3)
+        | ((((join) 1)) 2 3)
+        |""".stripMargin),
+      scopes
+    ) -> (List(Nil, Str("123"), Str("123"), Str("123"), Str("123"), Str("123")), scopes)
+  }
+
+  testOne("partial applications keep earlier values without shadowing later arguments or leaking bindings") {
+    (
+      p("""
+        | (def 'x 7)
+        | (def 'add (fn ['x 'y 'z] (+ x y z)))
+        | (def 'plus (add (+ x 1)))
+        | (def 'x 20)
+        | (def 'left (plus x))
+        | (def 'right (plus 3))
+        | (left 1)
+        | (right 4)
+        | (left 2)
+        | x
+        |""".stripMargin),
+      scopes
+    ) -> (List(Nil, Nil, Nil, Nil, Nil, Nil, Num(29), Num(15), Num(30), Num(20)), scopes)
+  }
+
+  testOne("captured symbols and lists remain values") {
+    (p("(((fn ['a 'b 'c] [a b c]) 'absent [1 2]) 3)"), scopes) ->
+    (List(Sym("absent"), List(Num(1), Num(2)), Num(3)), scopes)
+  }
+
+  testOne("partially applying a by-name parameter does not force it") {
+    (p("(((fn ['>x 'y] y) absent) 4)"), scopes) -> (Num(4), scopes)
+  }
+
+  testOne("a partial application can still collect trailing arguments") {
+    (p("(((fn ['x '...ys] (+ x (+ ys))) 1) 2 3 4)"), scopes) -> (Num(10), scopes)
+  }
+
+  testOneError("errors in supplied by-value arguments are reported immediately") {
+    (p("((fn ['a 'b] b) absent)"), scopes) -> Error.CannotFindInScopes(scopes, Sym("absent"))
+  }
+
   testOne("plus with vararg -> correctly calculates result") {
     (
       p("""
