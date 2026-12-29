@@ -177,15 +177,15 @@ private object InterpreterImpl extends Interpreter:
       case Apply(m @ Macro(params, body), args) =>
         eval(replace(body, (params.asScala zip args.asScala).toMap), scopes)
 
+      case WithBindings(bindings, body) =>
+        eval(body, bindings :: scopes).map { case (value, _) => (value, scopes) }
+
       case Apply(fn @ Fn(syms, body), args) =>
         // fn has some parameters, but no arguments provided, so we return the same function as a result
         if args.size == 0 && syms.size > 0 then (fn, scopes).asRight
-        // fn has some parameters, but not enough arguments provided, so we build a lambda as a result
-        else if args.size < syms.size then ??? // TODO: implement
-        // fn has parameters and all required arguments are provided, we evaluate this function
-        // and drop all extra arguments
         else
-          val params: ScalaList[Param] = syms.asScala.map(Param.apply)
+          val (supplied, remaining) = syms.asScala.splitAt(args.size)
+          val params = supplied.map(Param.apply)
           val eArgsOrError: Either[LizpError, List[Expr]] =
             evalIndividually(
               params
@@ -223,8 +223,11 @@ private object InterpreterImpl extends Interpreter:
                   case _                                        => ???
               )
             )
-            .map(paramScope => paramScope :: scopes)
-            .flatMap(scope => eval(body, scope))
+            .flatMap { paramScope =>
+              // Keep earlier arguments local to the body. Later arguments still evaluate in the caller's scope.
+              if remaining.nonEmpty then (Fn(remaining.asLizp, WithBindings(paramScope, body)), scopes).asRight
+              else eval(body, paramScope :: scopes)
+            }
             // drop the private fn scope
             .map({ case (expr, _) => (expr, scopes) })
 
